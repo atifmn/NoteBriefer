@@ -44,7 +44,6 @@ async function requireUser(req, res, next) {
     }
 }
 
-// TODO: Add support for PDF files.
 app.post("/api/summarize", requireUser, async (req, res) => {
     const timeoutSignal = AbortSignal.timeout(120_000); // Two minutes.
     const controller = new AbortController();

@@ -1,6 +1,6 @@
 AI-Powered note summarizer which helps shorten reading/learning time by displaying the most important topics from the given notes
 
-Currently finished for basic note summarizing for .txt and .md files, will soon add streaming for a smoother experience and add more options for accepted file types, such as .pdf
+Supports `.txt`, `.md`, `.pdf`, and Word `.docx` notes, with streaming summaries. Upload one file at a time. PDFs need selectable text, since scanned pages require OCR. The browser extracts the text before sending it for summarization.
 
 
 Steps for additional users to run the program themselves:
