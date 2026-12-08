@@ -67,12 +67,60 @@ logoutButton.addEventListener('click', async function () {
     
 });
 
-// Read the selected text file and prepare the data for the backend.
+async function readPdf(file) {
+    const pdfJsUrl = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438';
+    const pdfjs = await import(`${pdfJsUrl}/legacy/build/pdf.min.mjs`);
+    pdfjs.GlobalWorkerOptions.workerSrc = `${pdfJsUrl}/legacy/build/pdf.worker.min.mjs`;
+
+    const task = pdfjs.getDocument({
+        data: new Uint8Array(await file.arrayBuffer()),
+        cMapUrl: `${pdfJsUrl}/cmaps/`,
+        standardFontDataUrl: `${pdfJsUrl}/standard_fonts/`,
+        wasmUrl: `${pdfJsUrl}/wasm/`
+    });
+
+    try {
+        const pdf = await task.promise;
+        const pages = [];
+        for (let number = 1; number <= pdf.numPages; number++) {
+            const page = await pdf.getPage(number);
+            const { items } = await page.getTextContent();
+            pages.push(items.map(item => item.str + (item.hasEOL ? '\n' : '')).join(''));
+        }
+        return pages.join('\n\n');
+    } finally {
+        await task.destroy();
+    }
+}
+
+// Extract text in the browser so all file types use the same summary endpoint.
 async function prepareFile(file) {
-    const content = (await file.text()).trim();
+    const extension = file.name.split('.').pop().toLowerCase();
+    let content;
+
+    switch (extension) {
+        case 'txt':
+        case 'md':
+            content = await file.text();
+            break;
+        case 'pdf':
+            content = await readPdf(file);
+            break;
+        case 'docx':
+            if (!window.mammoth) throw new Error('The Word reader could not load. Refresh and try again.');
+            content = (await window.mammoth.extractRawText({ arrayBuffer: await file.arrayBuffer() })).value;
+            break;
+        default:
+            throw new Error('Choose a .txt, .md, .pdf, or .docx file.');
+    }
+
+    content = content.trim();
 
     if (!content) {
-        throw new Error('The selected file is empty.');
+        if (extension === 'pdf') {
+            throw new Error('This PDF has no selectable text. Try a text-based PDF or paste the notes into a .txt file.');
+        }
+        throw new Error('The selected file has no readable text.');
     }
 
     return {
@@ -91,18 +139,25 @@ fileInput.addEventListener('change', async function () {
         return;
     }
 
+    fileStatus.textContent = `Reading: ${selectedFile.name}...`;
     try {
-        preparedNotes = await prepareFile(selectedFile);
+        const notes = await prepareFile(selectedFile);
+        if (fileInput.files[0] !== selectedFile) return;
+        preparedNotes = notes;
         fileStatus.textContent = `Ready: ${selectedFile.name}`;
         updateGenerateButton();
     } catch (error) {
-        fileStatus.textContent = error.message;
+        if (fileInput.files[0] !== selectedFile) return;
+        fileStatus.textContent = error.name === 'PasswordException'
+            ? 'This PDF is password protected. Choose an unlocked copy.'
+            : error.message;
     }
 });
 
 actionButton.addEventListener('click', async function () {
     if (!preparedNotes || !isSignedIn || isGenerating) return;
 
+    const notes = preparedNotes;
     isGenerating = true;
     updateGenerateButton();
     resultText.textContent = 'Generating summary...';
@@ -129,10 +184,13 @@ actionButton.addEventListener('click', async function () {
                 'Content-Type': 'application/json',
                 'Authorization': `Bearer ${sessionData.session.access_token}`
             },
-            body: JSON.stringify({ content: preparedNotes.content })
+            body: JSON.stringify({ content: notes.content })
         });
 
         if (!response.ok) {
+            if (response.status === 413) {
+                throw new Error('These notes contain too much text. Try a shorter file.');
+            }
             const data = await response.json().catch(error => {
                 if (controller.signal.aborted) throw error;
                 return {};

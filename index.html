@@ -29,9 +29,9 @@
                 <h2>Upload Notes</h2>
 
                 <div class="drop-box">
-                    <p>Choose a text notes file</p>
-                    <input type="file" id="file-input" accept=".txt,.md,text/plain,text/markdown">
-                    <p id="file-status">No file selected.</p>
+                    <p>Choose a notes file (.txt, .md, .pdf, or .docx)</p>
+                    <input type="file" id="file-input" accept=".txt,.md,.pdf,.docx,text/plain,text/markdown,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
+                    <p id="file-status" role="status">No file selected.</p>
                 </div>
 
                 <button id="action-btn" type="button" disabled>Generate</button>
@@ -51,6 +51,8 @@
     <!-- Format Markdown and remove unsafe HTML from summaries -->
     <script src="https://cdn.jsdelivr.net/npm/marked@18.1.1/lib/marked.umd.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/dompurify@3.4.17/dist/purify.min.js"></script>
+
+    <script src="https://cdn.jsdelivr.net/npm/mammoth@1.13.1/mammoth.browser.min.js"></script>
 
     <!-- Connect the JavaScript file -->
     <script src="app.js"></script>
