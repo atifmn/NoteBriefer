@@ -4,6 +4,7 @@ const resultBox = document.getElementById('result-box');
 const fileInput = document.getElementById('file-input');
 const fileStatus = document.getElementById('file-status');
 const resultText = document.getElementById('result-text');
+const signInPrompt = document.getElementById('sign-in-prompt');
 const loginButton = document.getElementById('login-btn');
 const logoutButton = document.getElementById('logout-btn');
 const userStatus = document.getElementById('user-status');
@@ -18,13 +19,14 @@ const supabaseClient = window.supabase.createClient(
 
 // Change this if your backend uses a different route.
 const API_URL = '/api/summarize';
+const signInMessage = 'Sign in or create an account with Google to use the summarizer. (It\'s Free!)';
 
 let preparedNotes = null;
 let isSignedIn = false;
 let isGenerating = false;
 
 function updateGenerateButton() {
-    actionButton.disabled = !isSignedIn || !preparedNotes || isGenerating;
+    actionButton.disabled = !preparedNotes || isGenerating;
 }
 
 // Determines which buttons to show based on if the user is logged in or not
@@ -34,6 +36,7 @@ function updateAuthDisplay(session) {
     updateGenerateButton();
 
     if (user) {
+        signInPrompt.textContent = '';
         userStatus.textContent = `Signed in as ${user.email}`;
         loginButton.hidden = true;
         logoutButton.hidden = false;
@@ -132,22 +135,27 @@ async function prepareFile(file) {
 fileInput.addEventListener('change', async function () {
     const selectedFile = fileInput.files[0];
     preparedNotes = null;
-    actionButton.disabled = true;
+    updateGenerateButton();
+    signInPrompt.textContent = '';
 
     if (!selectedFile) {
+        delete fileStatus.dataset.state;
         fileStatus.textContent = 'No file selected.';
         return;
     }
 
+    fileStatus.dataset.state = 'reading';
     fileStatus.textContent = `Reading: ${selectedFile.name}...`;
     try {
         const notes = await prepareFile(selectedFile);
         if (fileInput.files[0] !== selectedFile) return;
         preparedNotes = notes;
+        fileStatus.dataset.state = 'ready';
         fileStatus.textContent = `Ready: ${selectedFile.name}`;
         updateGenerateButton();
     } catch (error) {
         if (fileInput.files[0] !== selectedFile) return;
+        fileStatus.dataset.state = 'error';
         fileStatus.textContent = error.name === 'PasswordException'
             ? 'This PDF is password protected. Choose an unlocked copy.'
             : error.message;
@@ -155,7 +163,11 @@ fileInput.addEventListener('change', async function () {
 });
 
 actionButton.addEventListener('click', async function () {
-    if (!preparedNotes || !isSignedIn || isGenerating) return;
+    if (!preparedNotes || isGenerating) return;
+    if (!isSignedIn) {
+        signInPrompt.textContent = signInMessage;
+        return;
+    }
 
     const notes = preparedNotes;
     isGenerating = true;
@@ -172,7 +184,7 @@ actionButton.addEventListener('click', async function () {
 
         updateAuthDisplay(sessionData.session);
         if (!sessionData.session?.access_token) {
-            throw new Error('Please sign in to generate a summary.');
+            throw new Error(signInMessage);
         }
 
         // Allow a little extra time to receive the server's two-minute timeout error.

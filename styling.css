@@ -103,6 +103,28 @@ button:disabled {
     font-size: 14px;
 }
 
+#file-status[data-state="reading"] {
+    color: #7a4e00;
+}
+
+#file-status[data-state="ready"] {
+    color: #166534;
+}
+
+#file-status[data-state="error"] {
+    color: #9b1c1c;
+}
+
+#sign-in-prompt {
+    margin: 0;
+    color: #713f12;
+    font-size: 14px;
+}
+
+#sign-in-prompt:not(:empty) {
+    margin-top: 12px;
+}
+
 #result-text {
     text-align: left;
     line-height: 1.6;
