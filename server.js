@@ -31,7 +31,7 @@ Keep short notes short. Skip sections that add no value. Aim for at most 400 wor
 Flag important gaps or contradictions rather than guessing. Do not invent facts, examples, citations or exam predictions.
 Use plain Markdown without HTML, images, links, greetings or a closing pitch.`;
 
-// This login can insert completed summaries, but cannot read or modify them.
+// This login can reserve requests and insert summaries, but cannot read or edit history.
 const historyDb = process.env.HISTORY_DB_PASSWORD && new pg.Pool({
     host: 'aws-0-us-east-1.pooler.supabase.com',
     port: 6543,
@@ -46,7 +46,31 @@ const historyDb = process.env.HISTORY_DB_PASSWORD && new pg.Pool({
 if (historyDb) {
     historyDb.on('error', error => console.error('History connection failed:', error.code));
 } else {
-    console.warn('HISTORY_DB_PASSWORD missing. Summaries will not be saved.');
+    console.warn('HISTORY_DB_PASSWORD missing. Generation requires a working usage check.');
+}
+
+async function reserveAttempt(userId, res) {
+    try {
+        if (!historyDb) throw new Error('Database unavailable');
+        const { rows } = await historyDb.query(
+            'select * from notebriefer.reserve_summary($1)', [userId]
+        );
+        const { retry_seconds, remaining } = rows[0];
+        res.set('X-Summary-Remaining', String(remaining));
+        if (retry_seconds === 0) return true;
+
+        res.set('Retry-After', String(retry_seconds));
+        res.status(429).json({
+            code: 'USER_LIMIT',
+            error: remaining === 0
+                ? 'You’ve used all your summary attempts for the past 24 hours.'
+                : 'Please wait between summary requests.'
+        });
+    } catch (error) {
+        console.error('Usage check failed:', error.code);
+        res.status(503).json({ error: 'We couldn’t check your usage. Please try again in a moment.' });
+    }
+    return false;
 }
 
 async function saveSummary(userId, fileName, notes, summary) {
@@ -112,6 +136,9 @@ app.post("/api/summarize", requireUser, async (req, res) => {
             return res.status(400).json({ error: 'Invalid file name.' });
         }
         
+        if (controller.signal.aborted || !await reserveAttempt(req.user.id, res)) return;
+        if (controller.signal.aborted) return;
+
         const stream = await ai.interactions.create({
             model: "gemini-3.5-flash-lite",
             stream: true,
@@ -169,6 +196,12 @@ app.post("/api/summarize", requireUser, async (req, res) => {
 
         const errorStatus = Number(error.status ?? error.statusCode);
         const status = errorStatus >= 400 && errorStatus <= 599 ? errorStatus : 500;
+        if (status === 429) {
+            return res.status(429).json({
+                code: 'PROVIDER_LIMIT',
+                error: 'Gemini’s shared quota is exhausted. Try again later. Your saved summaries are still available.'
+            });
+        }
         const message = error.message || "The Gemini request failed.";
 
         console.error("Gemini request failed:", {

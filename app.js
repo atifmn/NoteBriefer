@@ -1,6 +1,7 @@
 // Locate elements in the DOM (Document Object Model)
 const actionButton = document.getElementById('action-btn');
 const saveStatus = document.getElementById('save-status');
+const usageStatus = document.getElementById('usage-status');
 const fileInput = document.getElementById('file-input');
 const fileStatus = document.getElementById('file-status');
 const resultText = document.getElementById('result-text');
@@ -25,6 +26,8 @@ let preparedNotes = null;
 let currentUserId;
 let generation = null;
 let lastSavedId = null;
+let retryAt = 0;
+let retryTimer;
 
 function renderSummary(element, markdown) {
     element.innerHTML = DOMPurify.sanitize(marked.parse(markdown), {
@@ -49,8 +52,26 @@ function resetSummarizer() {
 }
 
 function updateGenerateButton() {
-    actionButton.disabled = !preparedNotes || Boolean(generation);
+    actionButton.disabled = !preparedNotes || Boolean(generation) || Date.now() < retryAt;
     fileInput.disabled = Boolean(generation);
+}
+
+function showUsage(response) {
+    const remaining = response.headers.get('X-Summary-Remaining');
+    if (remaining === null) return;
+    usageStatus.textContent = `${remaining} ${remaining === '1' ? 'attempt' : 'attempts'} left in your rolling 24-hour window.`;
+    const seconds = Number(response.headers.get('Retry-After'));
+    if (!seconds) return;
+
+    retryAt = Date.now() + seconds * 1000;
+    const time = new Date(retryAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'medium' });
+    usageStatus.textContent += ` Try again at ${time}.`;
+    clearTimeout(retryTimer);
+    retryTimer = setTimeout(() => {
+        retryAt = 0;
+        usageStatus.textContent = 'You can try again now.';
+        updateGenerateButton();
+    }, seconds * 1000);
 }
 
 // Determines which buttons to show based on if the user is logged in or not
@@ -58,6 +79,10 @@ function updateAuthDisplay(session) {
     const user = session?.user;
     const userId = user?.id ?? null;
     if (currentUserId !== userId) {
+        clearTimeout(retryTimer);
+        retryAt = 0;
+        usageStatus.hidden = !userId;
+        usageStatus.textContent = userId ? '5 attempts per 24 hours, at least 30 seconds apart.' : '';
         if (currentUserId) {
             resetSummarizer();
             history.replaceState(null, '', location.pathname);
@@ -239,6 +264,7 @@ actionButton.addEventListener('click', async function () {
         });
 
         if (controller !== generation) return;
+        showUsage(response);
         if (!response.ok) {
             if (response.status === 413) {
                 throw new Error('These notes contain too much text. Try a shorter file.');
@@ -248,6 +274,7 @@ actionButton.addEventListener('click', async function () {
                 return {};
             });
             const message = data.error || 'The backend could not generate a summary.';
+            if (response.status === 429) throw new Error(message);
             throw new Error(`Error ${data.status || response.status}: ${message}`);
         }
 
