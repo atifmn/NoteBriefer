@@ -96,7 +96,7 @@ app.use(express.json());
 // Only serve the files used by the browser.
 const root = fileURLToPath(new URL('.', import.meta.url));
 app.get('/', (req, res) => res.sendFile('index.html', { root }));
-app.get(['/index.html', '/app.js', '/history.js', '/styling.css', '/images/notepad.png'],
+app.get(['/index.html', '/app.js', '/history.js', '/usage.js', '/styling.css', '/images/notepad.png'],
     (req, res) => res.sendFile(req.path.slice(1), { root }));
 
 async function requireUser(req, res, next) {
@@ -119,6 +119,20 @@ async function requireUser(req, res, next) {
         next(error);
     }
 }
+
+app.get('/api/usage', requireUser, async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    try {
+        if (!historyDb) throw new Error('Database unavailable');
+        const { rows } = await historyDb.query(
+            'select * from notebriefer.usage_status($1)', [req.user.id]
+        );
+        res.json(rows[0]);
+    } catch (error) {
+        console.error('Usage lookup failed:', error.code);
+        res.status(503).json({ error: 'Usage is temporarily unavailable.' });
+    }
+});
 
 app.post("/api/summarize", requireUser, async (req, res) => {
     const timeoutSignal = AbortSignal.timeout(120_000); // Two minutes.
