@@ -154,6 +154,23 @@ button:disabled {
 #file-status, #history-page, #history-list { overflow-wrap: anywhere; }
 #save-status:empty, #entry-status:empty { display: none; }
 
+#action-btn { margin-top: 16px; }
+#usage-status {
+    margin: 14px auto 0;
+    color: #334155;
+    font-variant-numeric: tabular-nums;
+}
+
+#usage-bar:not([hidden]) {
+    display: block;
+    width: min(220px, 100%);
+    height: 8px;
+    margin: 6px auto;
+    accent-color: #1659a6;
+}
+
+#usage-cooldown { color: #713f12; }
+
 .secondary, #delete-summary {
     background: white;
     border: 1px solid #cbd5e1;

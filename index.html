@@ -47,7 +47,12 @@
                 </div>
 
                 <button id="action-btn" type="button" disabled>Generate</button>
-                <p id="usage-status" class="hint" role="status" hidden></p>
+                <div id="usage-status" class="hint" hidden>
+                    <strong id="usage-count" role="status"></strong>
+                    <progress id="usage-bar" aria-label="Summary attempts remaining" hidden></progress>
+                    <div id="usage-refill" role="timer"></div>
+                    <div id="usage-cooldown" role="timer"></div>
+                </div>
                 <p class="hint">Your extracted notes and summary are saved to your private history until you delete them.</p>
                 <p id="sign-in-prompt" role="status"></p>
             </div>
@@ -90,6 +95,7 @@
 
     <!-- Connect the JavaScript file -->
     <script src="history.js"></script>
+    <script src="usage.js"></script>
     <script src="app.js"></script>
 </body>
 
