@@ -1,4 +1,8 @@
 import express from 'express';
+import pg from 'pg';
+import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import 'dotenv/config'; 
 
 import { GoogleGenAI } from "@google/genai";
@@ -14,14 +18,49 @@ const supabase = createClient(
 const API_KEY = process.env.GEMINI_API_KEY
 const ai = new GoogleGenAI({ apiKey: API_KEY });
 
-console.log("Gemini API key loaded:", Boolean(API_KEY));
+// This login can insert completed summaries, but cannot read or modify them.
+const historyDb = process.env.HISTORY_DB_PASSWORD && new pg.Pool({
+    host: 'aws-0-us-east-1.pooler.supabase.com',
+    port: 6543,
+    database: 'postgres',
+    user: 'notebriefer_writer.owaivsmckmdbqktrjisl',
+    password: process.env.HISTORY_DB_PASSWORD,
+    ssl: { ca: readFileSync(new URL('./supabase/prod-ca-2021.crt', import.meta.url), 'utf8') },
+    max: 3,
+    connectionTimeoutMillis: 5000,
+    query_timeout: 7000
+});
+if (historyDb) {
+    historyDb.on('error', error => console.error('History connection failed:', error.code));
+} else {
+    console.warn('HISTORY_DB_PASSWORD missing. Summaries will not be saved.');
+}
+
+async function saveSummary(userId, fileName, notes, summary) {
+    if (!historyDb) return null;
+    try {
+        const id = randomUUID();
+        await historyDb.query(
+            'INSERT INTO public.summary_history (id, user_id, file_name, notes, summary) VALUES ($1, $2, $3, $4, $5)',
+            [id, userId, fileName, notes, summary]
+        );
+        return id;
+    } catch (error) {
+        console.error('History save failed:', error.code);
+        return null;
+    }
+}
 
 const PORT = process.env.PORT || 3000;
 
 const app = express();
 
 app.use(express.json());
-app.use(express.static("."));
+// Only serve the files used by the browser.
+const root = fileURLToPath(new URL('.', import.meta.url));
+app.get('/', (req, res) => res.sendFile('index.html', { root }));
+app.get(['/index.html', '/app.js', '/history.js', '/styling.css', '/images/notepad.png'],
+    (req, res) => res.sendFile(req.path.slice(1), { root }));
 
 async function requireUser(req, res, next) {
     const token = req.get('Authorization')?.match(/^Bearer\s+(\S+)$/i)?.[1];
@@ -49,16 +88,21 @@ app.post("/api/summarize", requireUser, async (req, res) => {
     const controller = new AbortController();
     res.on('close', () => controller.abort());
     try {
-        if (!req.body?.content) {
+        const { content, fileName = 'Untitled notes' } = req.body ?? {};
+        if (typeof content !== 'string' || !content.trim() || content.includes('\0')) {
             return res.status(400).json({
                 status: 400,
                 error: "No note content was provided."
             });
         }
+        if (typeof fileName !== 'string' || !fileName.trim() || fileName.length > 512 || fileName.includes('\0')) {
+            return res.status(400).json({ error: 'Invalid file name.' });
+        }
         
         const stream = await ai.interactions.create({
             model: "gemini-3.5-flash-lite",
             stream: true,
+            store: false, // History lives in Supabase. No Gemini conversation is needed.
             input: "Summarize the most important piece of these notes given, be specific, be straight to the point, and only answer if the given notes are school or academic related, otherwise inform the user to please provide academic notes.\n\n" + req.body.content,
         }, {
             // Keep diagnostic tests from automatically creating extra API attempts.
@@ -66,26 +110,28 @@ app.post("/api/summarize", requireUser, async (req, res) => {
             fetchOptions: { signal: AbortSignal.any([timeoutSignal, controller.signal]) }
         });
 
-        let hasText = false;
+        let summary = '';
         for await (const event of stream) {
             timeoutSignal.throwIfAborted();
+            if (controller.signal.aborted) return;
             if (event.event_type === 'step.delta' && event.delta?.type === 'text' && event.delta.text) {
-                if (!hasText) {
+                if (!summary) {
                     res.set({
-                        'Content-Type': 'text/plain; charset=utf-8',
-                        'Cache-Control': 'no-cache, no-transform',
+                        'Content-Type': 'application/x-ndjson; charset=utf-8',
+                        'Cache-Control': 'no-store, no-transform',
                         'X-Accel-Buffering': 'no'
                     });
-                    hasText = true;
                 }
-                res.write(event.delta.text);
+                summary += event.delta.text;
+                res.write(JSON.stringify({ text: event.delta.text }) + '\n');
             } else if (event.event_type === 'error') {
                 throw new Error(event.error?.message || 'Summary generation failed.');
             } else if (event.event_type === 'interaction.completed') {
-                if (!hasText || event.interaction.status !== 'completed') {
+                if (!summary.trim() || event.interaction.status !== 'completed') {
                     throw new Error('The AI could not finish the summary. Please try again later.');
                 }
-                res.end();
+                const id = await saveSummary(req.user.id, fileName, content, summary);
+                res.end(JSON.stringify({ done: true, id }) + '\n');
                 return;
             }
         }

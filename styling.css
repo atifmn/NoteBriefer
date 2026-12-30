@@ -125,20 +125,127 @@ button:disabled {
     margin-top: 12px;
 }
 
-#result-text {
+.markdown {
     text-align: left;
     line-height: 1.6;
     overflow-wrap: anywhere;
+    overflow-x: auto;
 }
 
-#result-text ul,
-#result-text ol {
+.markdown ul,
+.markdown ol {
     padding-left: 24px;
 }
 
-#result-text pre {
+.markdown pre {
     background: #f0f2f5;
     padding: 12px;
     border-radius: 6px;
     overflow-x: auto;
+}
+
+.hint, #save-status, time, #history-status {
+    color: #475569;
+    font-size: 14px;
+    line-height: 1.5;
+}
+
+#file-input { max-width: 100%; }
+#file-status, #history-page, #history-list { overflow-wrap: anywhere; }
+#save-status:empty, #entry-status:empty { display: none; }
+
+.secondary, #delete-summary {
+    background: white;
+    border: 1px solid #cbd5e1;
+    color: #243247;
+    padding: 9px 14px;
+    font-size: 14px;
+}
+
+.secondary:hover { background: #edf3fc; }
+#delete-summary { color: #a31b22; border-color: #e6baba; }
+#delete-summary:hover { background: #fff1f1; }
+
+#history-drawer, #history-page {
+    background: white;
+    color: #192636;
+    border: none;
+    box-sizing: border-box;
+    box-shadow: 0 6px 24px #152a4214;
+}
+
+.toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 24px;
+}
+
+.toolbar h2 { margin: 0; }
+.toolbar a, #new-summary { color: #1659a6; }
+
+#history-drawer {
+    margin: 0;
+    width: min(370px, 93vw);
+    max-width: none;
+    max-height: none;
+    height: 100%;
+    padding: 24px;
+    overscroll-behavior: contain;
+}
+
+#history-drawer::backdrop { background: #13233866; }
+body:has(#history-drawer[open]) { overflow: hidden; }
+
+#history-list {
+    list-style: none;
+    padding: 0;
+    margin: 24px 0 12px;
+}
+
+#history-list a {
+    display: block;
+    padding: 14px 12px;
+    border-top: 1px solid #e5e9ef;
+    text-decoration: none;
+    color: inherit;
+    font-weight: bold;
+}
+
+#history-list a:hover { background: #f4f7fa; }
+#history-list a[aria-current] { background: #fff3dd; }
+#history-list time { display: block; margin-top: 5px; font-weight: normal; }
+
+#history-page {
+    width: min(800px, 94vw);
+    margin-bottom: auto;
+    border-radius: 12px;
+    padding: clamp(20px, 5vw, 44px);
+}
+
+#entry-name { font-size: 26px; margin-bottom: 6px; }
+#notes-preview {
+    margin: 24px 0;
+    border: 1px solid #d9e0e7;
+    border-radius: 8px;
+    background: #f8fafc;
+}
+
+#notes-preview summary { padding: 16px; font-weight: bold; cursor: pointer; }
+#entry-notes {
+    max-height: 40vh;
+    overflow: auto;
+    white-space: pre-wrap;
+    font: 15px/1.6 Arial, sans-serif;
+    margin: 0 16px 16px;
+}
+
+@media (max-width: 680px) {
+    .split { flex-direction: column; }
+    #gui-container, #navbar { padding: 16px; }
+    #navbar { gap: 10px; justify-content: flex-start; }
+    #auth-container { gap: 8px; }
+    #user-status { max-width: 52vw; }
 }
