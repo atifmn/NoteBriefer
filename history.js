@@ -32,9 +32,23 @@ historyButton.addEventListener('click', () => {
     loadHistory();
 });
 
-document.getElementById('new-summary').addEventListener('click', () => {
-    historyDrawer.close();
-    if (!generation && lastSavedId) resetSummarizer();
+// Clicking Home while already at #new doesn't fire a hashchange.
+for (const link of document.querySelectorAll('a[href="#new"]')) {
+    link.addEventListener('click', event => {
+        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        historyDrawer.close();
+        if (location.hash === '#new') returnHome();
+    });
+}
+
+function returnHome() {
+    // Navigation must never discard a live stream or the only copy of a result.
+    if (!generation && !unsavedSummary) resetSummarizer();
+    window.scrollTo(0, 0);
+}
+
+window.addEventListener('pageshow', event => {
+    if (event.persisted && historyPage.hidden) returnHome();
 });
 moreHistory.addEventListener('click', () => loadHistory(historyList.childElementCount));
 
@@ -96,7 +110,10 @@ async function showHistoryPage() {
     const viewing = location.hash.startsWith('#history/');
     historyPage.hidden = !viewing;
     document.getElementById('gui-container').hidden = viewing;
-    if (!viewing) return;
+    if (!viewing) {
+        returnHome();
+        return;
+    }
     if (!currentUserId) {
         entryStatus.textContent = 'Sign in to view your saved summaries.';
         return;
@@ -144,7 +161,6 @@ deleteButton.addEventListener('click', async () => {
         return;
     }
 
-    if (lastSavedId === openId) resetSummarizer();
     history.replaceState(null, '', '#new');
     showHistoryPage();
     historyButton.click();

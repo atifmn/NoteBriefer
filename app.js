@@ -25,9 +25,16 @@ const signInMessage = 'Sign in or create an account with Google to use the summa
 let preparedNotes = null;
 let currentUserId;
 let generation = null;
-let lastSavedId = null;
 let retryAt = 0;
 let retryTimer;
+let unsavedSummary = false;
+
+window.addEventListener('beforeunload', event => {
+    if (generation || unsavedSummary) {
+        event.preventDefault();
+        event.returnValue = true;
+    }
+});
 
 function renderSummary(element, markdown) {
     element.innerHTML = DOMPurify.sanitize(marked.parse(markdown), {
@@ -38,7 +45,7 @@ function renderSummary(element, markdown) {
 }
 
 function resetSummarizer() {
-    lastSavedId = null;
+    unsavedSummary = false;
     generation?.abort();
     generation = null;
     preparedNotes = null;
@@ -191,8 +198,7 @@ async function prepareFile(file) {
 
 fileInput.addEventListener('change', async function () {
     const selectedFile = fileInput.files[0];
-    if (selectedFile && lastSavedId) {
-        lastSavedId = null;
+    if (selectedFile && !unsavedSummary) {
         resultText.textContent = 'Your summary will appear here.';
         saveStatus.textContent = '';
     }
@@ -230,11 +236,12 @@ actionButton.addEventListener('click', async function () {
         signInPrompt.textContent = signInMessage;
         return;
     }
+    if (unsavedSummary && !confirm('This summary was not saved. Replace it with a new one?')) return;
 
     const notes = preparedNotes;
     const controller = new AbortController();
     generation = controller;
-    lastSavedId = null;
+    unsavedSummary = false;
     updateGenerateButton();
     saveStatus.textContent = '';
     resultText.textContent = 'Generating summary...';
@@ -290,7 +297,7 @@ actionButton.addEventListener('click', async function () {
             for (const line of lines) {
                 const message = JSON.parse(line);
                 if (message.done) {
-                    lastSavedId = message.id;
+                    unsavedSummary = !message.id;
                     if (message.id) {
                         preparedNotes = null;
                         fileInput.value = '';
