@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Note Summarizer</title>
+    <title>NoteBriefer</title>
     <link rel="icon" type="image/x-icon" href="/images/notepad.png">
     <!-- Connect the CSS file -->
     <link rel="stylesheet" href="styling.css">
@@ -12,7 +12,8 @@
 
 <body>
     <nav id="navbar" aria-label="Main navigation">
-        <a class="brand" href="/">NoteBriefer</a>
+        <button id="history-btn" class="secondary" aria-haspopup="dialog" aria-controls="history-drawer" hidden>History</button>
+        <a class="brand" href="#new">NoteBriefer</a>
         <div id="auth-container">
             <button id="login-btn" type="button">Sign in with Google</button>
             <p id="user-status">Not signed in</p>
@@ -20,7 +21,18 @@
         </div>
     </nav>
 
-    <div id="gui-container">
+    <dialog id="history-drawer" aria-labelledby="history-title">
+        <header class="toolbar">
+            <h2 id="history-title">History</h2>
+            <form method="dialog"><button class="secondary" autofocus>Close</button></form>
+        </header>
+        <a href="#new" id="new-summary">New summary</a>
+        <ol id="history-list"></ol>
+        <p id="history-status" role="status"></p>
+        <button class="secondary" id="more-history" hidden>Load more</button>
+    </dialog>
+
+    <main id="gui-container">
         <h1>Note Summarizer</h1>
 
         <div class="split">
@@ -35,16 +47,36 @@
                 </div>
 
                 <button id="action-btn" type="button" disabled>Generate</button>
+                <p class="hint">Your extracted notes and summary are saved to your private history until you delete them.</p>
                 <p id="sign-in-prompt" role="status"></p>
             </div>
 
             <!-- Right side -->
             <div id="result-box" class="side result-box">
                 <h2>Summary</h2>
-                <div id="result-text">Your summary will appear here.</div>
+                <div id="result-text" class="markdown">Your summary will appear here.</div>
+                <p id="save-status" role="status"></p>
             </div>
         </div>
-    </div>
+    </main>
+
+    <main id="history-page" hidden>
+        <div class="toolbar">
+            <a href="#new">Back to summarizer</a>
+            <button id="delete-summary" hidden>Delete summary</button>
+        </div>
+        <p id="entry-status" role="status"></p>
+        <article id="entry" hidden>
+            <h1 id="entry-name" tabindex="-1"></h1>
+            <time id="entry-date"></time>
+            <details id="notes-preview">
+                <summary>View extracted notes</summary>
+                <pre id="entry-notes"></pre>
+            </details>
+            <h2>Summary</h2>
+            <div id="entry-summary" class="markdown"></div>
+        </article>
+    </main>
 
     <!-- Connect the SupaBase DB -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -56,6 +88,7 @@
     <script src="https://cdn.jsdelivr.net/npm/mammoth@1.13.1/mammoth.browser.min.js"></script>
 
     <!-- Connect the JavaScript file -->
+    <script src="history.js"></script>
     <script src="app.js"></script>
 </body>
 

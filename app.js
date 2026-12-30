@@ -1,6 +1,6 @@
 // Locate elements in the DOM (Document Object Model)
 const actionButton = document.getElementById('action-btn');
-const resultBox = document.getElementById('result-box');
+const saveStatus = document.getElementById('save-status');
 const fileInput = document.getElementById('file-input');
 const fileStatus = document.getElementById('file-status');
 const resultText = document.getElementById('result-text');
@@ -22,17 +22,49 @@ const API_URL = '/api/summarize';
 const signInMessage = 'Sign in or create an account with Google to use the summarizer. (It\'s Free!)';
 
 let preparedNotes = null;
-let isSignedIn = false;
-let isGenerating = false;
+let currentUserId;
+let generation = null;
+let lastSavedId = null;
+
+function renderSummary(element, markdown) {
+    element.innerHTML = DOMPurify.sanitize(marked.parse(markdown), {
+        ALLOWED_TAGS: ['p', 'br', 'strong', 'em', 'del', 'ul', 'ol', 'li', 'pre', 'code',
+            'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'hr', 'table', 'thead', 'tbody', 'tr', 'th', 'td'],
+        ALLOWED_ATTR: []
+    });
+}
+
+function resetSummarizer() {
+    lastSavedId = null;
+    generation?.abort();
+    generation = null;
+    preparedNotes = null;
+    fileInput.value = '';
+    fileStatus.textContent = 'No file selected.';
+    delete fileStatus.dataset.state;
+    resultText.textContent = 'Your summary will appear here.';
+    saveStatus.textContent = '';
+    signInPrompt.textContent = '';
+    updateGenerateButton();
+}
 
 function updateGenerateButton() {
-    actionButton.disabled = !preparedNotes || isGenerating;
+    actionButton.disabled = !preparedNotes || Boolean(generation);
+    fileInput.disabled = Boolean(generation);
 }
 
 // Determines which buttons to show based on if the user is logged in or not
 function updateAuthDisplay(session) {
     const user = session?.user;
-    isSignedIn = Boolean(user);
+    const userId = user?.id ?? null;
+    if (currentUserId !== userId) {
+        if (currentUserId) {
+            resetSummarizer();
+            history.replaceState(null, '', location.pathname);
+        }
+        currentUserId = userId;
+        resetHistory();
+    }
     updateGenerateButton();
 
     if (user) {
@@ -134,6 +166,11 @@ async function prepareFile(file) {
 
 fileInput.addEventListener('change', async function () {
     const selectedFile = fileInput.files[0];
+    if (selectedFile && lastSavedId) {
+        lastSavedId = null;
+        resultText.textContent = 'Your summary will appear here.';
+        saveStatus.textContent = '';
+    }
     preparedNotes = null;
     updateGenerateButton();
     signInPrompt.textContent = '';
@@ -163,17 +200,19 @@ fileInput.addEventListener('change', async function () {
 });
 
 actionButton.addEventListener('click', async function () {
-    if (!preparedNotes || isGenerating) return;
-    if (!isSignedIn) {
+    if (actionButton.disabled) return;
+    if (!currentUserId) {
         signInPrompt.textContent = signInMessage;
         return;
     }
 
     const notes = preparedNotes;
-    isGenerating = true;
-    updateGenerateButton();
-    resultText.textContent = 'Generating summary...';
     const controller = new AbortController();
+    generation = controller;
+    lastSavedId = null;
+    updateGenerateButton();
+    saveStatus.textContent = '';
+    resultText.textContent = 'Generating summary...';
     let timeoutId;
     let summary = '';
 
@@ -182,13 +221,13 @@ actionButton.addEventListener('click', async function () {
         const { data: sessionData, error: sessionError } = await supabaseClient.auth.getSession();
         if (sessionError) throw sessionError;
 
-        updateAuthDisplay(sessionData.session);
-        if (!sessionData.session?.access_token) {
+        if (controller !== generation) return;
+        if (!sessionData.session?.access_token || sessionData.session.user.id !== currentUserId) {
             throw new Error(signInMessage);
         }
 
         // Allow a little extra time to receive the server's two-minute timeout error.
-        timeoutId = setTimeout(() => controller.abort(), 130_000);
+        timeoutId = setTimeout(() => controller.abort(), 140_000);
         const response = await fetch(API_URL, {
             signal: controller.signal,
             method: 'POST',
@@ -196,9 +235,10 @@ actionButton.addEventListener('click', async function () {
                 'Content-Type': 'application/json',
                 'Authorization': `Bearer ${sessionData.session.access_token}`
             },
-            body: JSON.stringify({ content: notes.content })
+            body: JSON.stringify(notes)
         });
 
+        if (controller !== generation) return;
         if (!response.ok) {
             if (response.status === 413) {
                 throw new Error('These notes contain too much text. Try a shorter file.');
@@ -211,40 +251,54 @@ actionButton.addEventListener('click', async function () {
             throw new Error(`Error ${data.status || response.status}: ${message}`);
         }
 
-        // Read text as it arrives and update the formatted summary.
+        // Each line is one message. A network chunk can split a line anywhere.
         const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+        let pending = '';
         while (true) {
             const { value, done } = await reader.read();
+            if (controller !== generation) return;
             if (done) break;
-            summary += value;
-            resultText.innerHTML = DOMPurify.sanitize(marked.parse(summary));
+            const lines = (pending + value).split('\n');
+            pending = lines.pop();
+            for (const line of lines) {
+                const message = JSON.parse(line);
+                if (message.done) {
+                    lastSavedId = message.id;
+                    if (message.id) {
+                        preparedNotes = null;
+                        fileInput.value = '';
+                        fileStatus.textContent = `Summarized: ${notes.fileName}`;
+                        const link = document.createElement('a');
+                        link.href = '#history/' + message.id;
+                        link.textContent = 'View saved summary';
+                        saveStatus.replaceChildren('Saved to history. ', link);
+                        if (historyDrawer.open) loadHistory();
+                    } else {
+                        saveStatus.textContent = 'Could not confirm the save. Copy this summary before leaving.';
+                    }
+                    return;
+                }
+                summary += message.text;
+                renderSummary(resultText, summary);
+            }
         }
-        if (!summary.trim()) throw new Error('The AI returned no summary. Please try again later.');
+        throw new Error('The summary stream ended early.');
     } catch (error) {
+        if (controller !== generation) return;
         resultText.textContent = controller.signal.aborted
             ? 'The summary request timed out. Please try again later.'
             : summary ? 'The summary was interrupted. Please try again later.' : error.message;
     } finally {
         clearTimeout(timeoutId);
         controller.abort();
-        isGenerating = false;
-        updateGenerateButton();
+        if (generation === controller) {
+            generation = null;
+            updateGenerateButton();
+        }
     }
 });
 
-async function initializeAuth() {
-    const { data, error } = await supabaseClient.auth.getSession();
-
-    if (error) {
-        userStatus.textContent = `Authentication error: ${error.message}`;
-        return;
-    }
-
-    updateAuthDisplay(data.session);
-}
-
+// Includes the initial session as well as later sign-ins and sign-outs.
 supabaseClient.auth.onAuthStateChange(function (_event, session) {
     updateAuthDisplay(session);
 });
-
-initializeAuth();
